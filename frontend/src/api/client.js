@@ -9,10 +9,11 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = 'GET', body, token, form } = {}) {
+async function request(path, { method = 'GET', body, token, form, bearer } = {}) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers['X-Unlock-Token'] = token;
+  if (bearer) headers.Authorization = `Bearer ${bearer}`;
   let res;
   try {
     res = await fetch(`${BASE}${path}`, {
@@ -42,4 +43,11 @@ export const api = {
   verifyOtp: (payload) => request('/leads/unlock/otp/verify', { method: 'POST', body: payload }),
   saveOffer: (payload, token) => request('/leads/me/offer', { method: 'POST', body: payload, token }),
   requestConsultant: (payload, token) => request('/leads/me/consultant-request', { method: 'POST', body: payload, token }),
+
+  // Customer (website) accounts
+  customerConfig: () => request('/customers/config'),
+  customerRegister: (body) => request('/customers/register', { method: 'POST', body }),
+  customerLogin: (body) => request('/customers/login', { method: 'POST', body }),
+  customerGoogle: (credential) => request('/customers/google', { method: 'POST', body: { credential } }),
+  customerMe: (bearer) => request('/customers/me', { bearer }),
 };

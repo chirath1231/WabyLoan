@@ -1,5 +1,6 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useApplication } from '../context/ApplicationContext';
+import { useAuth } from '../context/AuthContext';
 
 export function Brand({ light }) {
   return (
@@ -22,6 +23,8 @@ export function useStartWith() {
 
 export function Navbar() {
   const start = useStartWith();
+  const { customer, signOut } = useAuth();
+  const location = useLocation();
   return (
     <header className="navbar">
       <div className="container navbar__inner">
@@ -34,7 +37,14 @@ export function Navbar() {
           <a href="/#how-it-works">How it works</a>
         </nav>
         <div className="navbar__actions">
-          <a className="signin" href="/admin/">Sign in</a>
+          {customer ? (
+            <span className="account">
+              <span className="account__name" title={customer.email}>Hi, {customer.fullName.split(' ')[0]}</span>
+              <button type="button" className="account__out" onClick={signOut}>Sign out</button>
+            </span>
+          ) : (
+            <Link className="signin" to="/signin" state={{ from: location.pathname }}>Sign in</Link>
+          )}
           <button type="button" className="btn btn--primary btn--pill" onClick={() => start()}>Get started</button>
         </div>
       </div>
@@ -66,6 +76,7 @@ export function Footer() {
               <a href="/#how-it-works">How we rank</a>
               <a href="/#">Careers</a>
               <a href="/#">Contact</a>
+              <a href="/admin/">Staff login</a>
             </div>
             <div>
               <h4>Legal</h4>

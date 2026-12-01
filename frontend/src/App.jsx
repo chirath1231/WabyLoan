@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useApplication } from './context/ApplicationContext';
 import LandingPage from './pages/LandingPage';
+import AuthPage from './pages/AuthPage';
 import AboutYouStep from './pages/eligibility/AboutYouStep';
 import IncomeStep from './pages/eligibility/IncomeStep';
 import LoanDetailsStep from './pages/eligibility/LoanDetailsStep';
@@ -29,6 +30,8 @@ export default function App() {
       <ScrollToTop />
       <Routes>
         <Route path="/" element={<LandingPage />} />
+        <Route path="/signin" element={<AuthPage mode="signin" />} />
+        <Route path="/register" element={<AuthPage mode="register" />} />
         <Route path="/eligibility" element={<Navigate to="/eligibility/about-you" replace />} />
         <Route path="/eligibility/about-you" element={<AboutYouStep />} />
         <Route path="/eligibility/income" element={<RequireStep step={2}><IncomeStep /></RequireStep>} />

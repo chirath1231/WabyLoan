@@ -3,7 +3,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { query } = require('../config/db');
+const { query, getPool } = require('../config/db');
 
 const MIGRATION = path.join(__dirname, '..', '..', 'database', 'migrations', '2026-12-01_customer_accounts.sql');
 
@@ -11,7 +11,8 @@ let ready = null;
 /** Creates the "Customers" table on first use (the migration is idempotent), so a deploy needs no manual SQL step. */
 function ensureTable() {
   if (!ready) {
-    ready = query(fs.readFileSync(MIGRATION, 'utf8')).catch((err) => { ready = null; throw err; });
+    // No params: pg uses the simple protocol, which allows the multi-statement migration file.
+    ready = getPool().query(fs.readFileSync(MIGRATION, 'utf8')).catch((err) => { ready = null; throw err; });
   }
   return ready;
 }
