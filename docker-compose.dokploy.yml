@@ -44,6 +44,9 @@ services:
         condition: service_healthy
     expose:
       - "80"
+    labels:
+      # frontend is on two networks; make Traefik use the one it is attached to (otherwise 502 Bad Gateway).
+      - traefik.docker.network=dokploy-network
     networks:
       - default
       - dokploy-network
