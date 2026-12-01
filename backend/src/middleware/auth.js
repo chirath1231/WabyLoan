@@ -32,6 +32,7 @@ async function authenticate(req) {
   } catch (err) {
     throw new ApiError(401, 'Invalid or expired token');
   }
+  if (payload && payload.typ === 'customer') throw new ApiError(401, 'Invalid or expired token');   // website account, not staff
   const userId = Number(payload && payload.userId);
   if (!Number.isInteger(userId) || userId <= 0) throw new ApiError(401, 'Invalid or expired token');
   const row = await userRepository.findById(userId);   // a database error propagates -> 500, never a silent pass

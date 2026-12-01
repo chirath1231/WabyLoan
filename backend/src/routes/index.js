@@ -13,6 +13,7 @@ const router = express.Router();
 router.get('/health', (req, res) => res.json({ status: 'ok', timestamp: new Date().toISOString() }));
 
 router.use('/auth', authRoutes);
+router.use('/customers', require('./customers.routes'));   // public website accounts (not staff)
 router.use('/master-data', masterDataRoutes);
 router.use('/banks', bankRoutes);
 // Nested so :bankId from the URL is available inside products.routes.js via mergeParams.
