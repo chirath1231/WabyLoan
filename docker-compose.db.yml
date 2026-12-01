@@ -1,0 +1,35 @@
+# OPTIONAL: run PostgreSQL in Docker too (instead of an external / Supabase database).
+#
+#   1. Put your dump at ./backend/WabyLoanDB_2026-11-16.sql (or set DB_DUMP_FILE) — it is imported on FIRST start only.
+#   2. In backend/.env:  DATABASE_URL=postgresql://wabyloan:<POSTGRES_PASSWORD>@db:5432/wabyloan
+#                         DB_SSL=false
+#   3. docker compose -f docker-compose.yml -f docker-compose.db.yml up -d --build
+#
+# Set POSTGRES_PASSWORD in a root-level .env file (next to this file) — do not keep the default.
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: wabyloan
+      POSTGRES_USER: wabyloan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      TZ: Asia/Colombo
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./docker/db-init:/docker-entrypoint-initdb.d:ro
+      - ${DB_DUMP_FILE:-./backend/WabyLoanDB_2026-11-16.sql}:/dump/dump.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wabyloan -d wabyloan"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

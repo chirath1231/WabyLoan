@@ -16,11 +16,20 @@
     },
     "android": {
       "package": "com.wabyloan.app",
-      "adaptiveIcon": { "backgroundColor": "#1550d6" }
+      "adaptiveIcon": {
+        "backgroundColor": "#1550d6"
+      }
     },
     "plugins": [
       "expo-font",
-      ["expo-image-picker", { "photosPermission": "Choose a photo of your payslip so WabyLoan can read your income.", "cameraPermission": "Take a photo of your payslip so WabyLoan can read your income." }]
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose a photo of your payslip so WabyLoan can read your income.",
+          "cameraPermission": "Take a photo of your payslip so WabyLoan can read your income."
+        }
+      ],
+      "expo-asset"
     ]
   }
 }

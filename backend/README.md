@@ -1,8 +1,8 @@
 # Waby Loan API
 
-Backend for Waby Loan | WABYBIX AI — serves bank/product/eligibility data from
-PostgreSQL (Supabase) to `waby-loan.html`, replacing the current `localStorage`-based
-prototype data layer.
+Backend for Waby Loan | WABYBIX AI — serves bank/product/eligibility data from PostgreSQL (Supabase).
+This folder is **API only**: the web app is in [`../frontend`](../frontend) and the mobile app in [`../mobile`](../mobile).
+(The original single-file page, `waby-loan.html`, now lives at `../frontend/public/admin/index.html`.)
 
 ## Setup
 
@@ -19,7 +19,7 @@ Local development:
 4. `npm run db:check` — confirms the connection and prints every table's row count.
    Already have a database from an earlier version? Don't re-import: run `npm run db:migrate` instead
    (see "Updating an existing deployment" in `DEPLOYMENT.md`).
-5. `npm run dev` (or `npm start`) and open http://localhost:4000/. The server fails fast at startup if it
+5. `npm run dev` (or `npm start`); the API listens on http://localhost:4000/api. The server fails fast at startup if it
    can't reach the database.
 
 The seeded `admin` account keeps the password it had on SQL Server. To create another admin directly in SQL:

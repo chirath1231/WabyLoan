@@ -1,0 +1,42 @@
+# Waby Loan — frontend (nginx) + backend (Node API)
+#
+#   1. cp backend/.env.example backend/.env   and fill in DB + secrets
+#   2. docker compose up -d --build
+#   3. open http://<server-ip>/   (admin console: /admin/)
+#
+# To also run PostgreSQL in Docker, see docker-compose.db.yml.
+
+services:
+  backend:
+    build: ./backend
+    image: wabyloan-backend:latest
+    restart: unless-stopped
+    init: true
+    env_file: ./backend/.env
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      SERVE_FRONTEND: "false"
+      # nginx (frontend container) is one proxy hop. Use 2 if you add another reverse proxy (e.g. host nginx/Caddy for HTTPS).
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+    expose:
+      - "4000"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-}
+    image: wabyloan-frontend:latest
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

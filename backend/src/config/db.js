@@ -38,10 +38,25 @@ const NOW = `(now() AT TIME ZONE '${APP_TIMEZONE}')`;
 const TODAY = `(now() AT TIME ZONE '${APP_TIMEZONE}')::date`;
 const UTC_NOW = `(now() AT TIME ZONE 'UTC')`;
 
+/**
+ * DATABASE_URL, or one assembled from the separate DB_HOST / DB_PORT / DB_NAME / DB_USER / DB_PASSWORD variables
+ * (the older .env style), so either form of configuration works. Returns '' when neither is set.
+ */
+function connectionString() {
+  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
+  const { DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD } = process.env;
+  if (!DB_HOST || !DB_NAME || !DB_USER) return '';
+  const auth = `${encodeURIComponent(DB_USER)}${DB_PASSWORD ? `:${encodeURIComponent(DB_PASSWORD)}` : ''}`;
+  return `postgresql://${auth}@${DB_HOST}:${DB_PORT || 5432}/${encodeURIComponent(DB_NAME)}`;
+}
+
+// Publish the assembled URL so everything else that checks DATABASE_URL (e.g. services/sharedQuota.js) sees it too.
+if (!process.env.DATABASE_URL && connectionString()) process.env.DATABASE_URL = connectionString();
+
 function sslConfig() {
   const mode = String(process.env.DB_SSL || '').trim().toLowerCase();
   if (mode === 'false' || mode === 'disable') return false;
-  const url = process.env.DATABASE_URL || '';
+  const url = connectionString();
   if (!mode && /@(localhost|127\.0\.0\.1)[:/]/.test(url)) return false; // a local Postgres for development
   // Supabase requires TLS. Its certificate is signed by Supabase's own CA, which Node does not ship with,
   // so the chain is not verified here (the connection is still encrypted).
@@ -53,11 +68,12 @@ let pool = null;
 /** Returns the shared pool, creating it on first call. */
 function getPool() {
   if (!pool) {
-    if (!process.env.DATABASE_URL) {
-      throw new Error('DATABASE_URL is not set. Copy .env.example to .env (or set it in Vercel) with your Supabase connection string.');
+    const url = connectionString();
+    if (!url) {
+      throw new Error('DATABASE_URL is not set (nor DB_HOST / DB_NAME / DB_USER). Copy .env.example to .env (or set it in Vercel) with your Supabase connection string.');
     }
     pool = new Pool({
-      connectionString: process.env.DATABASE_URL,
+      connectionString: url,
       ssl: sslConfig(),
       // On Vercel each function instance serves one request at a time, so a couple of connections is plenty;
       // the Supabase pooler does the real pooling. Locally 10 matches the old mssql pool size.
