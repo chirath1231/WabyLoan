@@ -1,0 +1,56 @@
+# Waby Loan on Dokploy (Docker Compose service). See DOCKER.md -> "Deploy with Dokploy".
+#
+#   Dokploy -> Create Service -> Compose -> Provider: Git/GitHub, Compose Path: ./docker-compose.dokploy.yml
+#   Environment tab : paste .env.dokploy.example and fill it in (Dokploy writes it to .env next to this file)
+#   Domains tab     : service "frontend", port 80, HTTPS on (Let's Encrypt)
+#
+# No host ports are published: Dokploy's Traefik routes the domain to the frontend container.
+
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      SERVE_FRONTEND: "false"
+      # Traefik (Dokploy) -> nginx (frontend) -> API = 2 proxy hops.
+      TRUST_PROXY: ${TRUST_PROXY:-2}
+    expose:
+      - "4000"
+    networks:
+      default:
+        # Unique name so nginx never reaches another project's "backend" on the shared dokploy-network.
+        aliases: [wabyloan-api]
+      # Lets the API reach a PostgreSQL database created in Dokploy (internal host name from its page).
+      dokploy-network: {}
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_BACKEND_URL: ${VITE_BACKEND_URL:-}
+        VITE_API_URL: ${VITE_API_URL:-}
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: wabyloan-api:4000
+    depends_on:
+      backend:
+        condition: service_healthy
+    expose:
+      - "80"
+    networks:
+      - default
+      - dokploy-network
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  dokploy-network:
+    external: true

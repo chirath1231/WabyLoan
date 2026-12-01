@@ -5,6 +5,8 @@ browser ──► :80  frontend (nginx: React app + /admin/)
                    └── /api/* ──► backend (Node API :4000, internal only) ──► PostgreSQL
 ```
 
+> Using **Dokploy**? Skip to [Deploy with Dokploy](#deploy-with-dokploy).
+
 ## 1. Install Docker on the server (Ubuntu/Debian)
 ```bash
 curl -fsSL https://get.docker.com | sudo sh
@@ -57,3 +59,27 @@ Add `https://yourdomain.com` to the Google OAuth client's **Authorized JavaScrip
 ```bash
 git pull && docker compose up -d --build && docker image prune -f
 ```
+
+## Deploy with Dokploy
+
+Dokploy uses its own file, `docker-compose.dokploy.yml`. It publishes no host ports, reads settings from Dokploy's Environment tab, and runs behind Dokploy's Traefik with HTTPS.
+
+```
+browser ──► Traefik (Dokploy, 443) ──► frontend (nginx :80) ──► /api/* ──► backend (:4000) ──► PostgreSQL
+```
+
+1. **Database.** Use one of these:
+   - In Dokploy, open the same project and choose **Create Service → Database → PostgreSQL**. Deploy it, then copy its **Internal Connection URL**. To load your data, use the database's backup/restore, or run `psql` from its terminal with the dump.
+   - Or use Supabase (pooler URI).
+2. **App.** In the same project, choose **Create Service → Compose**.
+   - Provider: GitHub/Git, pointing at this repo and branch `main`.
+   - Compose Path: `./docker-compose.dokploy.yml`
+3. **Environment tab.** Paste the contents of `.env.dokploy.example` and fill it in. `DATABASE_URL` is required, and so are the three secrets (generate each with `openssl rand -hex 48`). Click Save.
+4. **Domains tab.** Add a domain with service `frontend`, port `80`, HTTPS on, and certificate Let's Encrypt. First point the domain's DNS A record at the server.
+5. Click **Deploy**. Check the **Logs** tab for both `backend` and `frontend`.
+6. Add `https://your-domain` under **Authorized JavaScript origins** in your Google OAuth client.
+
+Notes:
+- Do not add `ports:` or `container_name:`. Dokploy and Traefik handle routing.
+- After changing an environment variable, redeploy. Changes to `VITE_*` take effect only after a rebuild, which a redeploy does.
+- To deploy automatically on every push, enable **Auto Deploy** (GitHub provider), or use the webhook URL from the Deployments tab.
