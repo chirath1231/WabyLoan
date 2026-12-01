@@ -1,0 +1,44 @@
+/** Thin fetch wrapper for the backend in ../backend. */
+const BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
+
+export class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request(path, { method = 'GET', body, token, form } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (token) headers['X-Unlock-Token'] = token;
+  let res;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      body: form || (body !== undefined ? JSON.stringify(body) : undefined),
+    });
+  } catch {
+    throw new ApiError(0, 'Could not reach the WabyLoan server. Check your connection and try again.');
+  }
+  const data = (res.headers.get('content-type') || '').includes('application/json') ? await res.json().catch(() => null) : null;
+  if (!res.ok) throw new ApiError(res.status, data?.error || data?.message || `Request failed (${res.status})`);
+  return data;
+}
+
+export const api = {
+  masterData: () => request('/master-data'),
+  banks: () => request('/banks'),
+  evaluate: (body, token) => request('/eligibility/evaluate', { method: 'POST', body, token }),
+  extractPayslip: (file) => {
+    const form = new FormData();
+    form.append('payslip', file);
+    return request('/ocr/extract-payslip', { method: 'POST', form });
+  },
+  unlockConfig: () => request('/leads/unlock/config'),
+  sendOtp: (phone) => request('/leads/unlock/otp/send', { method: 'POST', body: { phone } }),
+  verifyOtp: (payload) => request('/leads/unlock/otp/verify', { method: 'POST', body: payload }),
+  saveOffer: (payload, token) => request('/leads/me/offer', { method: 'POST', body: payload, token }),
+  requestConsultant: (payload, token) => request('/leads/me/consultant-request', { method: 'POST', body: payload, token }),
+};

@@ -1,0 +1,190 @@
+/* Same logic as frontend/src/lib/loan.js — keep the two in sync. */
+/**
+ * Loan-application logic shared by every screen: default answers, income totals, the request body for
+ * POST /api/eligibility/evaluate, and turning the API's offers into comparable "total repayable" figures.
+ *
+ * The backend decides eligibility and each bank's maximum loan, rate and fees. The only maths done here is
+ * re-pricing an offer at the amount the applicant actually asked for (min of that and the bank's maximum), so
+ * every offer is compared on the same principal — the same thing the original single-page app did client-side.
+ */
+
+export const LOAN_TYPE_META = {
+  personal: { short: 'Personal', icon: 'personal' },
+  housing: { short: 'Home', icon: 'home' },
+  vehicle: { short: 'Vehicle', icon: 'vehicle' },
+  education: { short: 'Education', icon: 'education' },
+  business: { short: 'Business', icon: 'business' },
+  pension: { short: 'Pension', icon: 'leasing' },
+};
+export const loanTypeShort = (code, fallback) => LOAN_TYPE_META[code]?.short || fallback || code;
+
+export const GENDERS = [
+  { value: 'female', label: 'Female' },
+  { value: 'male', label: 'Male' },
+  { value: null, label: 'Prefer not to say' },
+];
+
+/** Repayment-period choices (years) per loan type. */
+export function termOptions(loanCategory) {
+  if (loanCategory === 'housing') return [10, 15, 20, 25, 30];
+  if (loanCategory === 'vehicle') return [3, 4, 5, 6, 7];
+  return [1, 2, 3, 4, 5, 7];
+}
+
+/** Housing-only legal & valuation fee — same defaults the backend uses (1% of value, capped at LKR 150,000). */
+export const LEGAL_FEE_PCT = 1;
+export const LEGAL_FEE_CAP = 150000;
+export const legalFeeEstimate = (propertyValue) => Math.min((Number(propertyValue) || 0) * (LEGAL_FEE_PCT / 100), LEGAL_FEE_CAP);
+
+let nextItemId = 1;
+export const newIncomeItem = (label, amount, type, extra = {}) => ({ id: nextItemId++, label, amount: Number(amount) || 0, type, checked: true, fixed: false, ...extra });
+
+export function defaultApplication() {
+  return {
+    loanCategory: 'personal',
+    sector: 'private',
+    occupation: '',
+    gender: null,
+    age: 30,
+    retirementAge: 60,
+    employerName: '',
+    employmentMonths: '',
+    jointApplicant: false,
+    coApplicantIncome: 0,
+
+    incomeMode: 'manual', // 'upload' | 'manual'
+    payslip: null, // { payPeriod, employeeName, designation } once a payslip is read
+    incomeItems: [newIncomeItem('Basic salary', 0, 'earning', { fixed: true })],
+    otMonthlyAverage: 0,
+    otherIncomeMonthly: 0,
+
+    loanAmount: 2500000, // personal / education / business / pension
+    propertyValue: 15000000,
+    housingDownPaymentPct: 20,
+    vehicleValuation: 6000000,
+    vehicleYear: new Date().getFullYear() - 3,
+    vehicleDownPaymentPct: 30,
+    termYears: 5,
+    hasObligations: false,
+    existingObligations: 0,
+    settleExistingLoans: false,
+    existingLoanBalance: 0,
+  };
+}
+
+export function incomeTotals(app) {
+  const items = app.incomeItems || [];
+  const gross = items.filter((i) => i.type === 'earning' && i.checked).reduce((s, i) => s + (Number(i.amount) || 0), 0);
+  const deductions = items.filter((i) => i.type === 'deduction' && i.checked).reduce((s, i) => s + (Number(i.amount) || 0), 0);
+  return { gross, deductions, net: gross - deductions };
+}
+
+/** Years the applicant can still borrow for before retirement. */
+export const yearsToRetirement = (app) => Math.max((Number(app.retirementAge) || 60) - (Number(app.age) || 0), 0);
+
+/** The amount the applicant needs, from the asset value for home/vehicle loans. */
+export function requestedAmount(app) {
+  if (app.loanCategory === 'housing') return Math.round((Number(app.propertyValue) || 0) * (1 - app.housingDownPaymentPct / 100));
+  if (app.loanCategory === 'vehicle') return Math.round((Number(app.vehicleValuation) || 0) * (1 - app.vehicleDownPaymentPct / 100));
+  return Number(app.loanAmount) || 0;
+}
+
+export function buildEvaluateBody(app) {
+  const totals = incomeTotals(app);
+  const housing = app.loanCategory === 'housing';
+  const vehicle = app.loanCategory === 'vehicle';
+  return {
+    loanCategory: app.loanCategory,
+    sector: app.sector,
+    occupation: app.occupation,
+    gender: app.gender || null,
+    age: Number(app.age) || null,
+    retirementAge: Number(app.retirementAge) || null,
+    termYears: Number(app.termYears) || 5,
+    baseIncome: totals.gross,
+    fixedDeductions: totals.deductions,
+    otMonthlyAverage: Number(app.otMonthlyAverage) || 0,
+    otherIncomeMonthly: Number(app.otherIncomeMonthly) || 0,
+    existingObligations: app.hasObligations && !app.settleExistingLoans ? Number(app.existingObligations) || 0 : 0,
+    settleExistingLoans: app.hasObligations && !!app.settleExistingLoans,
+    existingLoanBalance: app.hasObligations && app.settleExistingLoans ? Number(app.existingLoanBalance) || 0 : 0,
+    jointApplicant: housing && !!app.jointApplicant,
+    coApplicantIncome: housing && app.jointApplicant ? Number(app.coApplicantIncome) || 0 : 0,
+    propertyValue: housing ? Number(app.propertyValue) || null : null,
+    housingDownPaymentPct: housing ? app.housingDownPaymentPct : null,
+    legalFeePct: housing ? LEGAL_FEE_PCT : null,
+    legalFeeCap: housing ? LEGAL_FEE_CAP : null,
+    vehicleValuation: vehicle ? Number(app.vehicleValuation) || null : null,
+    vehicleYear: vehicle ? Number(app.vehicleYear) || null : null,
+    vehicleDownPaymentPct: vehicle ? app.vehicleDownPaymentPct : null,
+    employmentMonths: app.employmentMonths === '' ? null : Number(app.employmentMonths),
+    employerName: app.employerName || null,
+  };
+}
+
+/** Lead-profile context the unlock endpoints accept (whitelisted server-side). */
+export const leadProfile = (app) => ({ loanCategory: app.loanCategory, sector: app.sector, occupation: app.occupation });
+
+export function monthlyPayment(principal, annualRatePct, months, flat) {
+  if (principal <= 0 || months <= 0) return 0;
+  if (flat) return (principal * (1 + (annualRatePct / 100) * (months / 12))) / months;
+  const r = annualRatePct / 100 / 12;
+  if (r === 0) return principal / months;
+  const f = Math.pow(1 + r, months);
+  return (principal * r * f) / (f - 1);
+}
+
+/**
+ * Turns the API's eligible list into display offers priced at the requested amount and ranked by total repayable.
+ * Locked teasers (the unlock gate hides everything beyond the free offers) are returned separately.
+ */
+export function shapeOffers(eligible, app) {
+  const want = requestedAmount(app);
+  const offers = [];
+  const locked = [];
+  for (const o of eligible || []) {
+    if (o.locked) { locked.push(o); continue; }
+    const principal = want > 0 ? Math.min(want, o.maxLoan) : o.maxLoan;
+    const months = o.termMonths || (Number(app.termYears) || 5) * 12;
+    const emi = monthlyPayment(principal, o.rate, months, o.isFlatRate);
+    const interest = emi * months - principal;
+    const fees = (Number(o.docCharge) || 0) + (Number(o.legalFee) || 0);
+    offers.push({
+      ...o,
+      key: `${o.bankId}-${o.productId ?? 'general'}-${o.productName}`,
+      principal: Math.round(principal),
+      months,
+      monthlyEmi: Math.round(emi),
+      interest: Math.round(interest),
+      fees: Math.round(fees),
+      totalRepayable: Math.round(principal + interest + fees),
+      partial: want > 0 && o.maxLoan < want,
+      rateType: rateTypeOf(o),
+    });
+  }
+  // Offers that cover the full amount come first; within each group, cheapest total first.
+  offers.sort((a, b) => (a.partial - b.partial) || (a.totalRepayable - b.totalRepayable));
+  return { offers, locked };
+}
+
+function rateTypeOf(o) {
+  const f = o.rateOptions?.fixed;
+  const v = o.rateOptions?.variable;
+  if (f && f.rate === o.rate) return 'fixed';
+  if (v && v.rate === o.rate) return 'variable';
+  return o.isFlatRate ? 'flat' : null;
+}
+
+export const SORTS = [
+  { key: 'total', label: 'Total cost', fn: (a, b) => (a.partial - b.partial) || (a.totalRepayable - b.totalRepayable) },
+  { key: 'emi', label: 'Monthly EMI', fn: (a, b) => a.monthlyEmi - b.monthlyEmi },
+  { key: 'rate', label: 'Interest rate', fn: (a, b) => a.rate - b.rate },
+];
+
+export function documentsFor(loanCategory) {
+  const base = ['NIC copy', 'Last 3 months’ salary slips', '6 months’ bank statements'];
+  if (loanCategory === 'housing') return [...base, 'Property deed & valuation report'];
+  if (loanCategory === 'vehicle') return [...base, 'Vehicle quotation or valuation report'];
+  if (loanCategory === 'business') return ['NIC copy', 'Business registration', '12 months’ bank statements'];
+  return base;
+}

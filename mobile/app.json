@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "WabyLoan",
+    "slug": "wabyloan",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#f4f6fa",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.wabyloan.app",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Choose a photo of your payslip so WabyLoan can read your income.",
+        "NSCameraUsageDescription": "Take a photo of your payslip so WabyLoan can read your income."
+      }
+    },
+    "android": {
+      "package": "com.wabyloan.app",
+      "adaptiveIcon": { "backgroundColor": "#1550d6" }
+    },
+    "plugins": [
+      "expo-font",
+      ["expo-image-picker", { "photosPermission": "Choose a photo of your payslip so WabyLoan can read your income.", "cameraPermission": "Take a photo of your payslip so WabyLoan can read your income." }]
+    ]
+  }
+}

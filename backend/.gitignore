@@ -1,0 +1,11 @@
+node_modules/
+.env
+.env.local
+.vercel/
+npm-debug.log
+*.log
+
+# Full database dumps hold real lead contact details and the admin password hash. Keep them out of Git.
+# (Schema migrations in database/migrations/ contain no personal data and ARE committed.)
+WabyLoanDB_postgres.sql
+/*.sql
