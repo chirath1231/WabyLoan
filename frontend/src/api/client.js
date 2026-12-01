@@ -1,5 +1,6 @@
 /** Thin fetch wrapper for the backend in ../backend. */
-const BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
+// Resolved at build time in vite.config.js from VITE_API_URL / VITE_BACKEND_URL (defaults to same-origin /api).
+const BASE = __WABY_API_BASE__;
 
 export class ApiError extends Error {
   constructor(status, message) {

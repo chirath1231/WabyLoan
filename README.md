@@ -33,7 +33,7 @@ npx expo start
 ```
 
 In development the mobile app finds the API automatically at `http://<this computer's LAN IP>:4000/api`. For a deployed API set
-`EXPO_PUBLIC_API_URL` (mobile) and `VITE_API_URL` (web), and add the web app's origin to the backend's `CORS_ORIGIN`.
+`EXPO_PUBLIC_API_URL` (mobile) and `VITE_BACKEND_URL` (web, e.g. `https://your-api.vercel.app`; `/api` is appended), and add the web app's origin to the backend's `CORS_ORIGIN`.
 
 ## Admin console
 

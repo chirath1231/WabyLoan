@@ -29,6 +29,7 @@ services:
     build:
       context: ./frontend
       args:
+        VITE_BACKEND_URL: ${VITE_BACKEND_URL:-}
         VITE_API_URL: ${VITE_API_URL:-}
     image: wabyloan-frontend:latest
     restart: unless-stopped

@@ -5,11 +5,11 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 # Leave empty to call the API on the same origin (/api, proxied by nginx). Only set it if the API lives elsewhere.
+ARG VITE_BACKEND_URL=
 ARG VITE_API_URL=
-ENV VITE_API_URL=$VITE_API_URL
-RUN npm run build \
- # The admin console guesses ":4000" when served on a non-standard port; pin it to the same-origin proxy instead.
- && sed -i 's|<meta name="waby-api-base" content="">|<meta name="waby-api-base" content="/api">|' dist/admin/index.html
+ENV VITE_BACKEND_URL=$VITE_BACKEND_URL VITE_API_URL=$VITE_API_URL
+# vite.config.js also writes the API base into the admin console (dist/admin/index.html).
+RUN npm run build
 
 FROM nginx:1.27-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
