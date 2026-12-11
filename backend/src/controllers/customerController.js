@@ -4,6 +4,7 @@
  */
 const bcrypt = require('bcryptjs');
 const customerRepository = require('../repositories/customerRepository');
+const adminEmailRepository = require('../repositories/adminEmailRepository');
 const unlockService = require('../services/unlockService');
 const { isUniqueViolation } = require('../config/db');
 const { ApiError } = require('../middleware/errorHandler');
@@ -97,9 +98,19 @@ async function me(req, res) {
   res.json({ customer: shape(req.customer) });
 }
 
+/** 200 when the signed-in customer's email is on the admin allow-list ("AdminEmails"), 403 otherwise. */
+async function adminAccess(req, res, next) {
+  try {
+    if (!(await adminEmailRepository.isAdminEmail(req.customer.Email))) {
+      throw new ApiError(403, 'This account does not have access to the admin console.');
+    }
+    res.json({ allowed: true });
+  } catch (err) { next(err); }
+}
+
 /** Tells the sign-in page whether to show the Google button. */
 function config(req, res) {
   res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || null });
 }
 
-module.exports = { register, login, google, me, config };
+module.exports = { register, login, google, me, adminAccess, config };

@@ -12,6 +12,10 @@ export default function AuthPage({ mode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const back = location.state?.from || '/';
+  // ?next=/admin/ — a page outside this app (the admin console) that sent the visitor here to sign in.
+  // Same-site paths only, so the parameter can't be used to bounce people to another site.
+  const nextParam = new URLSearchParams(location.search).get('next') || '';
+  const next = /^\/(?![/\\])/.test(nextParam) ? nextParam : '';
 
   const [form, setForm] = useState({ fullName: '', email: '', password: '', confirm: '' });
   const [error, setError] = useState('');
@@ -22,7 +26,11 @@ export default function AuthPage({ mode }) {
     api.customerConfig().then((c) => setGoogleClientId(c?.googleClientId || null), () => {});
   }, []);
 
-  useEffect(() => { if (customer) navigate(back, { replace: true }); }, [customer, back, navigate]);
+  useEffect(() => {
+    if (!customer) return;
+    if (next) window.location.replace(next);   // full page load: /admin/ is not a route of this app
+    else navigate(back, { replace: true });
+  }, [customer, back, next, navigate]);
   useEffect(() => { setError(''); }, [mode]);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -110,8 +118,8 @@ export default function AuthPage({ mode }) {
 
           <p className="auth__switch">
             {isRegister
-              ? <>Already have an account? <Link to="/signin" state={location.state}>Sign in</Link></>
-              : <>New to WabyLoan? <Link to="/register" state={location.state}>Create an account</Link></>}
+              ? <>Already have an account? <Link to={{ pathname: '/signin', search: location.search }} state={location.state}>Sign in</Link></>
+              : <>New to WabyLoan? <Link to={{ pathname: '/register', search: location.search }} state={location.state}>Create an account</Link></>}
           </p>
         </div>
       </main>

@@ -76,7 +76,6 @@ export function Footer() {
               <a href="/#how-it-works">How we rank</a>
               <a href="/#">Careers</a>
               <a href="/#">Contact</a>
-              <a href="/admin/">Staff login</a>
             </div>
             <div>
               <h4>Legal</h4>

@@ -5,6 +5,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- API location for testers: leave empty to auto-detect (same host, port 4000), or set e.g. "/api" behind a reverse proxy. -->
 <meta name="waby-api-base" content="">
+<!-- Admin gate: the console is hidden until the API confirms that the signed-in website account's email is in
+     "AdminEmails". Not signed in -> /signin (and back here afterwards); signed in but not listed -> home page.
+     The console's own data still needs a staff login on top of this. -->
+<style id="waby-admin-gate">html{visibility:hidden}</style>
+<script>
+(function(){
+  var meta = (document.querySelector('meta[name="waby-api-base"]') || {}).content || '';
+  var base = (window.WABY_API_BASE || meta || '').trim().replace(/\/+$/, '');
+  if (!base) {
+    if (location.protocol === 'file:') base = 'http://localhost:4000/api';
+    else if (location.port === '4000' || !location.port) base = '/api';
+    else base = location.protocol + '//' + location.hostname + ':4000/api';
+  }
+  var token = null;
+  try { token = (JSON.parse(localStorage.getItem('waby.customer')) || {}).token || null; } catch (e) {}
+  var toSignIn = function(){ location.replace('/signin?next=' + encodeURIComponent('/admin/')); };
+  var toHome = function(){ location.replace('/'); };
+  if (!token) return toSignIn();
+  fetch(base + '/customers/admin-access', { headers: { Authorization: 'Bearer ' + token } })
+    .then(function(r){
+      if (r.ok) { var s = document.getElementById('waby-admin-gate'); if (s) s.remove(); return; }
+      if (r.status === 401) { try { localStorage.removeItem('waby.customer'); } catch (e) {} return toSignIn(); }
+      toHome();
+    })
+    .catch(toHome);
+})();
+</script>
 <title>Waby Loan | WABYBIX AI — Loan &amp; Financial Eligibility Platform</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
