@@ -20,7 +20,8 @@ export function useEvaluation() {
     setState({ loading: true });
     api.evaluate(JSON.parse(body), unlock?.token)
       .then((r) => {
-        const shaped = { loading: false, raw: r, ...shapeOffers(r.eligible, app), ineligible: r.ineligible || [], gate: r.gate || null, anonymousMode: !!r.anonymousMode };
+        const { offers, locked, tooSmall } = shapeOffers(r.eligible, app);
+        const shaped = { loading: false, raw: r, offers, locked, ineligible: [...(r.ineligible || []), ...tooSmall], gate: r.gate || null, anonymousMode: !!r.anonymousMode };
         cache.set(key, shaped);
         if (alive) setState(shaped);
       })

@@ -141,17 +141,30 @@ export function shapeOffers(eligible, app) {
   const want = requestedAmount(app);
   const offers = [];
   const locked = [];
+  const tooSmall = [];   // eligible, but the amount asked for is below the product's minimum loan
   for (const o of eligible || []) {
     if (o.locked) { locked.push(o); continue; }
+    const minLoan = Number(o.loanAmountMin) || 0;
+    if (want > 0 && minLoan > 0 && want < minLoan) {
+      tooSmall.push({
+        ...o,
+        ineligible: true,
+        reason: `The minimum loan for this product is ${formatAmount(minLoan)}, more than the ${formatAmount(want)} you asked for.`,
+        shortReason: '❌ Below Minimum Loan Size',
+      });
+      continue;
+    }
     const principal = want > 0 ? Math.min(want, o.maxLoan) : o.maxLoan;
     const months = o.termMonths || (Number(app.termYears) || 5) * 12;
     const emi = monthlyPayment(principal, o.rate, months, o.isFlatRate);
     const interest = emi * months - principal;
-    const fees = (Number(o.docCharge) || 0) + (Number(o.legalFee) || 0);
+    const docCharge = docChargeFor(o, principal);
+    const fees = docCharge + (Number(o.legalFee) || 0);
     offers.push({
       ...o,
       key: `${o.bankId}-${o.productId ?? 'general'}-${o.productName}`,
       principal: Math.round(principal),
+      docCharge: Math.round(docCharge),
       months,
       monthlyEmi: Math.round(emi),
       interest: Math.round(interest),
@@ -163,7 +176,22 @@ export function shapeOffers(eligible, app) {
   }
   // Offers that cover the full amount come first; within each group, cheapest total first.
   offers.sort((a, b) => (a.partial - b.partial) || (a.totalRepayable - b.totalRepayable));
-  return { offers, locked };
+  return { offers, locked, tooSmall };
+}
+
+const formatAmount = (n) => `LKR ${Math.round(n).toLocaleString('en-US')}`;
+
+/** The product's documentation charge for `principal`, using the same rule as the backend's calculateDocCharge():
+ * a fixed LKR amount as-is, otherwise a percentage of the loan bounded by the product's min / max. Falls back to the
+ * server's figure (computed for maxLoan) when the response has no rule. */
+function docChargeFor(o, principal) {
+  const rule = o.docChargeRule;
+  if (!rule) return Number(o.docCharge) || 0;
+  if (rule.basis === 'fixed') return Math.max(Number(rule.value) || 0, 0);
+  let fee = principal * ((Number(rule.value) || 0) / 100);
+  if (rule.min != null) fee = Math.max(fee, rule.min);
+  if (rule.max != null) fee = Math.min(fee, rule.max);
+  return fee;
 }
 
 function rateTypeOf(o) {

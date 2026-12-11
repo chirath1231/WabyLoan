@@ -520,6 +520,19 @@ async function evaluateProduct(product, bank, applicant, employerApprovedOnThisL
   if (fixedScenario) fixedScenario.benchmark = resolvedFixed.benchmark;
   if (variableScenario) variableScenario.benchmark = resolvedVariable.benchmark;
 
+  // No rate at all for this term is a pricing gap, not an income problem -- say so instead of blaming the applicant.
+  if (!resolvedFixed && !resolvedVariable) {
+    const hasAnyTier = (product.interestRateTiers || []).length > 0;
+    return hasAnyTier
+      ? {
+        ineligible: true,
+        reason: `This product has no published interest rate for a ${termYears}-year term.`,
+        shortReason: '❌ No Rate For This Term',
+        exclusionCategory: 'tenure',
+      }
+      : { ineligible: true, reason: 'This product has no interest rate configured yet.', shortReason: '❌ Rate Not Available' };
+  }
+
   if (!fixedScenario && !variableScenario) {
     if (belowMinInfo) {
       const lkr = (n) => 'LKR ' + Math.round(n).toLocaleString('en-US');
@@ -620,6 +633,15 @@ async function evaluateProduct(product, bank, applicant, employerApprovedOnThisL
     // so evaluateProduct() has no visibility into it and can't enforce this
     // itself; this field is what makes that filter possible downstream.
     loanAmountMin: product.LoanAmountMin || 0,
+    loanAmountMax: product.LoanAmountMax || null,
+    // The product's documentation-charge rule, so the front-end can price the fee on the amount the applicant actually
+    // asked for (docCharge above is for maxLoan, which overstates a percentage fee whenever they ask for less).
+    docChargeRule: {
+      basis: product.DocChargeBasis || 'percent',
+      value: product.DocChargeValue == null ? 0 : Number(product.DocChargeValue),
+      min: product.DocChargeMin == null ? null : Number(product.DocChargeMin),
+      max: product.DocChargeMax == null ? null : Number(product.DocChargeMax),
+    },
     // Both scenarios this product actually offers, independent of which one
     // is currently shown as the primary/best figures above — the front-end's
     // Step 5 rate-type filter switches between these without a fresh API call,

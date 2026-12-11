@@ -36,6 +36,22 @@ const EXPECTED_TABLES = [
       console.log(`  ${name.padEnd(32)} ${String(c.rows[0].n).padStart(5)}`);
     }
     console.log(`Tables: ${present.size} found, ${missing.length} missing${missing.length ? ' -> ' + missing.join(', ') : ''}. Rows: ${total}.`);
+
+    // Products are priced only from ProductInterestRateTiers: an active product with no active tier can never be offered.
+    if (present.has('LoanProducts') && present.has('ProductInterestRateTiers')) {
+      const unpriced = await query(`
+        SELECT p."ProductId", p."BankId", p."Name"
+        FROM "LoanProducts" p
+        WHERE p."IsActive" = TRUE AND p."IsDeleted" = FALSE
+          AND NOT EXISTS (SELECT 1 FROM "ProductInterestRateTiers" t WHERE t."ProductId" = p."ProductId" AND t."IsActive" = TRUE)
+        ORDER BY p."ProductId"`);
+      if (unpriced.rows.length) {
+        console.log(`WARNING: ${unpriced.rows.length} active product(s) have no interest rate tiers and will never be offered:`);
+        for (const r of unpriced.rows) console.log(`  ProductId ${r.ProductId} (bank ${r.BankId}) ${r.Name}`);
+      } else {
+        console.log('Interest rates: every active product has at least one rate tier.');
+      }
+    }
     process.exitCode = missing.length || !ext.rows.length ? 1 : 0;
   } catch (err) {
     console.error('Database check FAILED:', err.message);
