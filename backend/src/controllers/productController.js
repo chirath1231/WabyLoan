@@ -1,6 +1,7 @@
 const productRepository = require('../repositories/productRepository');
 const auditRepository = require('../repositories/auditRepository');
 const { ApiError } = require('../middleware/errorHandler');
+const { isUniqueViolation } = require('../config/db');
 const localization = require('../services/localizationService');
 const translationRepository = require('../repositories/translationRepository');
 const { isStaff } = require('../middleware/auth');
@@ -46,6 +47,7 @@ async function create(req, res, next) {
     auditRepository.logAuditEntry(req.user.userId, 'Added loan product', `Product "${req.body.name}" (ID ${productId})`);
     res.status(201).json({ productId });
   } catch (err) {
+    if (isUniqueViolation(err)) return next(new ApiError(409, `Another product of this bank already uses the code "${String(req.body.productCode || '').slice(0, 50)}". Choose a different product code.`));
     next(err);
   }
 }
@@ -64,6 +66,7 @@ async function update(req, res, next) {
     auditRepository.logAuditEntry(req.user.userId, 'Edited loan product', detail);
     res.json({ success: true });
   } catch (err) {
+    if (isUniqueViolation(err)) return next(new ApiError(409, `Another product of this bank already uses the code "${String(req.body.productCode || '').slice(0, 50)}". Choose a different product code.`));
     next(err);
   }
 }

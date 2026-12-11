@@ -525,6 +525,13 @@ window.__wabyAdminSessionReady = new Promise(function(resolve){
   @media (prefers-reduced-motion:reduce){ .chat-fab, .chat-typing i{ transition:none; animation:none; } .chat-log{ scroll-behavior:auto; } }
   @media print{ .chat-root{ display:none !important; } }
 
+  /* Loan Products "All columns" table: Bank + Product stay visible on the left and Edit on the right while scrolling sideways. */
+  .lp-all-cols th, .lp-all-cols td{ white-space:nowrap; }
+  .lp-all-cols td{ overflow:hidden; text-overflow:ellipsis; }
+  .lp-all-cols .lp-sticky-1, .lp-all-cols .lp-sticky-2, .lp-all-cols .lp-sticky-right{ position:sticky; z-index:1; background:var(--adm-surface); }
+  .lp-all-cols .lp-sticky-1{ left:0; min-width:140px; }
+  .lp-all-cols .lp-sticky-2{ left:140px; box-shadow:2px 0 0 var(--adm-border); }
+  .lp-all-cols .lp-sticky-right{ right:0; box-shadow:-2px 0 0 var(--adm-border); }
 </style>
 </head>
 <body class="min-h-screen">
@@ -1380,6 +1387,15 @@ function startNewSearch(){
 function unlockHeaders(){
   return state.leadUnlock.token ? { 'X-Unlock-Token': state.leadUnlock.token } : {};
 }
+/** "2026-10-19 14:28" for a record timestamp, '—' when there is none. */
+function fmtRecordTime(v){
+  if(!v) return '—';
+  const d = new Date(v);
+  if(isNaN(d)) return String(v);
+  const z = n=>String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
+}
+
 function escHtml(v){
   return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
@@ -1591,7 +1607,12 @@ function renderBenchmarkEditor(variant){
 function mapApiProductToAppProduct(p){
   return {
     id: p.ProductCode,
+    productCode: p.ProductCode,
     apiProductId: p.ProductId,
+    // Record details (read-only in the console): who created / last changed the row, and when.
+    isActive: p.IsActive !== false,
+    createdAt: p.CreatedAt || null, createdBy: p.CreatedBy || null,
+    updatedAt: p.UpdatedAt || null, updatedBy: p.UpdatedBy || null,
     name: p.Name,
     category: p.Category,
     status: p.Status,
@@ -1737,7 +1758,7 @@ function mapAppBankToApiPayload(b){
  * persist every field here (see productRepository.js's addProductValueInputs()). */
 function mapAppProductToApiPayload(p){
   return {
-    productCode: p.id, name: p.name, category: p.category, status: p.status,
+    productCode: String(p.productCode || p.id || '').trim(), name: p.name, category: p.category, status: p.status,
     interestRateType: p.interestRateType,
     // undefined (an object that never had the field) is left out of the JSON, so the server keeps the stored benchmark;
     // null is sent on purpose and means "use the default benchmark".
@@ -7057,6 +7078,7 @@ function renderAdminLoanProductsTab(){
           <option value="all">All banks</option>
           ${state.admin.banks.map(b=>`<option value="${b.id}">${b.name}</option>`).join('')}
         </select>
+        <button id="lpColsBtn" type="button" class="admin-btn-ghost px-3 py-2 rounded-xl text-[13px] flex-shrink-0"></button>
         <button id="lpAddBtn" type="button" class="admin-btn-primary px-4 py-2 rounded-xl text-[13px] flex-shrink-0"><i class="fa-solid fa-plus mr-1.5"></i>Add Product</button>
       </div>
     </div>
@@ -7065,6 +7087,97 @@ function renderAdminLoanProductsTab(){
   wrap.appendChild(tableWrap);
   let currentFilter = 'all';
   let currentSearch = '';
+  // Every LoanProducts column by default; the short view is the original 5-column summary.
+  let allColumns = (()=>{ try{ return localStorage.getItem('wabyLpAllColumns') !== 'false'; }catch(e){ return true; } })();
+
+  const yesNo = v => v == null ? '—' : (v ? 'Yes' : 'No');
+  const val = v => (v === null || v === undefined || v === '') ? '—' : escHtml(v);
+  const money = v => (v === null || v === undefined || v === '') ? '—' : Number(v).toLocaleString('en-US');
+  const pct = v => (v === null || v === undefined || v === '') ? '—' : `${Number(v)}%`;
+  const occupationsOf = product => {
+    const ids = Array.isArray(product.targetOccupation) ? product.targetOccupation : (product.targetOccupation && product.targetOccupation!=='all' ? [product.targetOccupation] : []);
+    return ids.length ? ids.map(id=>state.admin.occupations.find(o=>o.id===id)?.label || id).join(', ') : 'All';
+  };
+  const rateSummary = product => {
+    const tiers = product.interestRateTiers || [];
+    const fixedTiers = tiers.filter(t=>t.rateTypeCode==='fixed');
+    const variableTiers = tiers.filter(t=>t.rateTypeCode==='variable');
+    const parts = [];
+    if(fixedTiers.length > 0){
+      const rates = fixedTiers.map(t=>Number(t.fixedRateValue)).filter(n=>!isNaN(n));
+      const range = rates.length > 1 ? `${Math.min(...rates).toFixed(2)}–${Math.max(...rates).toFixed(2)}%` : `${rates[0]?.toFixed(2)}%`;
+      parts.push(`F ${range}`);
+    }
+    if(variableTiers.length > 0){
+      const margins = variableTiers.map(t=>Number(t.marginOverAwplr)).filter(n=>!isNaN(n));
+      const range = margins.length > 1 ? `${Math.min(...margins).toFixed(2)}–${Math.max(...margins).toFixed(2)}` : `${margins[0]?.toFixed(2)}`;
+      parts.push(`V ${benchmarkShortLabel(product.benchmarkCode)} AWPLR+${range}%`);
+    }
+    return parts.length > 0 ? parts.join(' / ') : '<span style="color:var(--adm-danger)">No rate</span>';
+  };
+  const listName = id => { if(id == null) return '—'; const l = state.admin.companyLists.find(x=>x.id===id || x.apiListId===id); return escHtml(l ? l.name : `List ${id}`); };
+  // [header, cell(bank, product)] -- one entry per LoanProducts column (lookup ids shown as their labels).
+  const ALL_COLUMNS = [
+    ['ID', (b,p)=>val(p.apiProductId)],
+    ['Code', (b,p)=>`<span class="font-mono text-[12px]">${val(p.productCode || p.id)}</span>`],
+    ['Category', (b,p)=>escHtml(LOAN_LABELS[p.category]||p.category)],
+    ['Status', null],   // badge, filled in below
+    ['Rate tiers', (b,p)=>`<span class="font-mono text-[12px]">${rateSummary(p)}</span>`],
+    ['Rate type', (b,p)=>val(p.interestRateType)],
+    ['Benchmark', (b,p)=>p.benchmarkCode ? escHtml(benchmarkShortLabel(p.benchmarkCode)) : 'Default'],
+    ['Rates effective', (b,p)=>val(p.ratesEffectiveDate)],
+    ['Common loan', (b,p)=>yesNo(p.commonLoan)],
+    ['Target occupations', (b,p)=>escHtml(occupationsOf(p))],
+    ['Eligible sector', (b,p)=>escHtml(resolveSectorLabel(p.eligibleProfessionSector || 'all'))],
+    ['Target gender', (b,p)=>val(p.targetGender)],
+    ['Age min', (b,p)=>val(p.ageMin)],
+    ['Age max at maturity', (b,p)=>val(p.ageMaxAtMaturity)],
+    ['Min employment (months)', (b,p)=>val(p.minEmploymentMonths)],
+    ['Min net income (LKR)', (b,p)=>money(p.minNetMonthlyIncome)],
+    ['Repayment base (DTI)', (b,p)=>p.dtiOverride == null ? 'Default' : pct(p.dtiOverride)],
+    ['OT included', (b,p)=>yesNo(p.otIncluded)],
+    ['OT %', (b,p)=>pct(p.otPct)],
+    ['OT averaging (months)', (b,p)=>val(p.otAveragingMonths)],
+    ['OT types', (b,p)=>val(p.otTypesAllowed)],
+    ['Other income included', (b,p)=>yesNo(p.otherIncomeIncluded)],
+    ['Other income %', (b,p)=>pct(p.otherIncomePct)],
+    ['Other income types', (b,p)=>val(p.otherIncomeTypesAllowed)],
+    ['Max term (yrs)', (b,p)=>val(p.maxTermYears)],
+    ['Repayment min (yrs)', (b,p)=>val(p.repaymentPeriodMinYears)],
+    ['Repayment max (yrs)', (b,p)=>val(p.repaymentPeriodMaxYears)],
+    ['Loan min (LKR)', (b,p)=>money(p.loanAmountMin)],
+    ['Loan max (LKR)', (b,p)=>p.loanAmountMax == null ? 'No cap' : money(p.loanAmountMax)],
+    ['Doc charge basis', (b,p)=>p.docChargeBasis==='fixed' ? 'Fixed LKR' : '% of loan'],
+    ['Doc charge value', (b,p)=>p.docChargeValue == null ? '—' : (p.docChargeBasis==='fixed' ? money(p.docChargeValue) : pct(p.docChargeValue))],
+    ['Doc charge min (LKR)', (b,p)=>money(p.docChargeMin)],
+    ['Doc charge max (LKR)', (b,p)=>money(p.docChargeMax)],
+    ['Balloon allowed', (b,p)=>val(p.balloonAllowed)],
+    ['Balloon %', (b,p)=>pct(p.balloonPct)],
+    ['Guarantor', (b,p)=>val(p.guarantorRequired)],
+    ['Collateral', (b,p)=>val(p.collateralRequired)],
+    ['Insurance', (b,p)=>val(p.insuranceRequired)],
+    ['Approved employer required', (b,p)=>yesNo(p.companiesListRequired)],
+    ['Approved list', (b,p)=>p.companiesListRequired ? listName(p.companiesListId) : '—'],
+    ['Early settlement', (b,p)=>yesNo(p.earlySettlementAllowed)],
+    ['Early settlement charge', (b,p)=>pct(p.earlySettlementChargePct)],
+    ['Late payment penalty', (b,p)=>pct(p.latePaymentPenaltyPct)],
+    ['Grace period (days)', (b,p)=>val(p.gracePeriodDays)],
+    ['Processing (days)', (b,p)=>val(p.processingDays)],
+    ['CRIB check', (b,p)=>yesNo(p.cribCheckRequired)],
+    ['Salary credit required', (b,p)=>yesNo(p.salaryCreditRequired)],
+    ['Co-applicant allowed', (b,p)=>yesNo(p.coApplicantAllowed)],
+    ['Top-up after (months)', (b,p)=>val(p.topUpAfterMonths)],
+    ['Currency', (b,p)=>val(p.currency)],
+    ['Remarks', (b,p)=>(p.remarks||[]).length ? escHtml((p.remarks||[]).join(' · ')) : '—'],
+    ['Active', (b,p)=>yesNo(p.isActive !== false)],
+    ['Created', (b,p)=>`${escHtml(fmtRecordTime(p.createdAt))}${p.createdBy?`<br><span style="color:var(--adm-text-dim)">${escHtml(p.createdBy)}</span>`:''}`],
+    ['Updated', (b,p)=>`${escHtml(fmtRecordTime(p.updatedAt))}${p.updatedBy?`<br><span style="color:var(--adm-text-dim)">${escHtml(p.updatedBy)}</span>`:''}`],
+  ];
+
+  function updateColsBtn(){
+    const btn = wrap.querySelector('#lpColsBtn');
+    if(btn) btn.innerHTML = allColumns ? '<i class="fa-solid fa-table-columns mr-1.5"></i>Short view' : '<i class="fa-solid fa-table-columns mr-1.5"></i>All columns';
+  }
 
   function buildRows(){
     const rows = [];
@@ -7082,7 +7195,21 @@ function renderAdminLoanProductsTab(){
       tableWrap.appendChild(el(`<p class="text-[13px] py-6 text-center" style="color:var(--adm-text-dim)">No matching products.</p>`));
       return;
     }
-    const table = el(`
+    const statusBadge = product => `<span class="admin-badge ${STATUS_CLASS[product.status]||'admin-badge-active'}">${(product.status||'active').charAt(0).toUpperCase()+(product.status||'active').slice(1)}</span>`;
+    const actions = `<td class="whitespace-nowrap lp-sticky-right">
+            <button type="button" class="lp-edit-btn admin-btn-ghost px-3 py-1.5 rounded-lg text-[12px]">Edit</button>
+            <button type="button" class="lp-delete-btn w-7 h-7 rounded-full inline-flex items-center justify-center" style="color:var(--adm-danger)"><i class="fa-solid fa-trash text-[11px]"></i></button>
+          </td>`;
+    const table = allColumns ? el(`
+      <table class="w-full admin-table lp-all-cols">
+        <thead><tr>
+          <th class="lp-sticky-1">Bank</th><th class="lp-sticky-2">Product</th>
+          ${ALL_COLUMNS.map(([h])=>`<th class="whitespace-nowrap">${h}</th>`).join('')}
+          <th class="lp-sticky-right"></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    `) : el(`
       <table class="w-full admin-table">
         <thead><tr>
           <th>Bank</th><th>Product</th><th>Category</th><th>Eligible Sector</th><th>Rate</th><th>Status</th><th></th>
@@ -7092,7 +7219,14 @@ function renderAdminLoanProductsTab(){
     `);
     const tbody = table.querySelector('tbody');
     rows.forEach(({bank,product})=>{
-      const row = el(`
+      const row = allColumns ? el(`
+        <tr>
+          <td class="lp-sticky-1 whitespace-nowrap">${escHtml(bank.name)}</td>
+          <td class="lp-sticky-2 font-semibold" style="color:var(--adm-text); min-width:180px">${escHtml(product.name)}</td>
+          ${ALL_COLUMNS.map(([, fn])=>`<td class="text-[12.5px]" style="max-width:260px">${fn ? fn(bank, product) : statusBadge(product)}</td>`).join('')}
+          ${actions}
+        </tr>
+      `) : el(`
         <tr>
           <td>${bank.name}</td>
           <td class="font-semibold" style="color:var(--adm-text)">${product.name}</td>
@@ -7144,7 +7278,14 @@ function renderAdminLoanProductsTab(){
     });
     tableWrap.appendChild(table);
   }
+  updateColsBtn();
   buildRows();
+  wrap.querySelector('#lpColsBtn').addEventListener('click', ()=>{
+    allColumns = !allColumns;
+    try{ localStorage.setItem('wabyLpAllColumns', String(allColumns)); }catch(e){}
+    updateColsBtn();
+    buildRows();
+  });
   wrap.querySelector('#lpBankFilter').addEventListener('change', e=>{ currentFilter = e.target.value; buildRows(); });
   wrap.querySelector('#lpSearchInput').addEventListener('input', e=>{ currentSearch = e.target.value; buildRows(); });
   wrap.querySelector('#lpAddBtn').addEventListener('click', ()=>{
@@ -7741,12 +7882,22 @@ function openProductDrawer(bank, existingProduct){
           <div class="p-3 rounded-lg" style="background:var(--adm-surface-2)">
             <p class="font-display font-bold text-[12.5px] uppercase tracking-wider mb-1.5" style="color:var(--teal-700)">Status &amp; Targeting</p>
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div><label class="hint !mt-0 !mb-1">Product code</label><input type="text" id="pdCode" maxlength="50" value="${escHtml(p.productCode || (isNew ? '' : p.id) || '')}" placeholder="e.g. personal"></div>
+              <div><label class="hint !mt-0 !mb-1">Interest rate type</label><select id="pdRateType">
+                ${(state.masterData.interestRateTypes||[]).map(t=>`<option value="${escHtml(t.Code)}" ${p.interestRateType===t.Code?'selected':''}>${escHtml(t.Label||t.Code)}</option>`).join('')}
+              </select></div>
+              <div><label class="hint !mt-0 !mb-1" title="A common loan ignores this product's sector, occupation and gender restrictions">Common loan (open to all)?</label><select id="pdCommonLoan"><option value="no" ${!p.commonLoan?'selected':''}>No</option><option value="yes" ${p.commonLoan?'selected':''}>Yes</option></select></div>
               <div><label class="hint !mt-0 !mb-1">Status</label><select id="pdStatus">
                 ${state.masterData.productStatuses.map(s=>`<option value="${s.Code}" ${p.status===s.Code?'selected':''}>${s.Label}</option>`).join('')}
               </select></div>
               <div><label class="hint !mt-0 !mb-1">Target gender</label><select id="pdGender"><option value="all" ${(!p.targetGender||p.targetGender==='all')?'selected':''}>All</option><option value="female" ${p.targetGender==='female'?'selected':''}>Female only</option><option value="male" ${p.targetGender==='male'?'selected':''}>Male only</option></select></div>
               <div><label class="hint !mt-0 !mb-1">Currency</label><select id="pdCurrency">${state.masterData.currencies.map(c=>`<option value="${c.Code}" ${p.currency===c.Code?'selected':''}>${c.Code}</option>`).join('')}</select></div>
             </div>
+            ${isNew ? '' : `<p class="text-[11.5px] mt-2" style="color:var(--text-600)">
+              Product ID <strong>${escHtml(p.apiProductId ?? '—')}</strong> · ${p.isActive===false?'Inactive':'Active'}
+              · Created ${escHtml(fmtRecordTime(p.createdAt))}${p.createdBy?` by ${escHtml(p.createdBy)}`:''}
+              · Updated ${escHtml(fmtRecordTime(p.updatedAt))}${p.updatedBy?` by ${escHtml(p.updatedBy)}`:''}
+            </p>`}
           </div>
 
           <div class="p-3 rounded-lg" style="background:var(--adm-surface-2)">
@@ -8024,6 +8175,9 @@ function openProductDrawer(bank, existingProduct){
     });
     panel.querySelector('#pdAmtMax').addEventListener('input', e=>p.loanAmountMax = e.target.value===''?null:Number(e.target.value));
     panel.querySelector('#pdStatus').addEventListener('change', e=>p.status = e.target.value);
+    panel.querySelector('#pdCode').addEventListener('input', e=>p.productCode = e.target.value.trim());
+    panel.querySelector('#pdRateType').addEventListener('change', e=>p.interestRateType = e.target.value);
+    panel.querySelector('#pdCommonLoan').addEventListener('change', e=>p.commonLoan = e.target.value==='yes');
     panel.querySelector('#pdGender').addEventListener('change', e=>p.targetGender = e.target.value);
     panel.querySelector('#pdCurrency').addEventListener('change', e=>p.currency = e.target.value);
     panel.querySelector('#pdDti').addEventListener('input', e=>p.dtiOverride = e.target.value===''?null:Number(e.target.value));
@@ -8123,6 +8277,9 @@ function openProductDrawer(bank, existingProduct){
       saveBtn.disabled = true;
       saveBtn.textContent = 'Saving…';
       try{
+        if(isNew && !String(p.productCode||'').trim()){
+          p.productCode = (p.name||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,40) || p.id;
+        }
         const payload = mapAppProductToApiPayload(p);
         if(isNew){
           const result = await apiRequest(`/banks/${bank.apiBankId}/products`, { method:'POST', body: JSON.stringify(payload) });
@@ -8131,7 +8288,11 @@ function openProductDrawer(bank, existingProduct){
           await apiRequest(`/banks/${bank.apiBankId}/products/${p.apiProductId}`, { method:'PUT', body: JSON.stringify(payload) });
         }
         if(!bank.products) bank.products = [];
-        const idx = bank.products.findIndex(x=>x.id===p.id);
+        const idx = bank.products.findIndex(x=> p.apiProductId != null ? x.apiProductId===p.apiProductId : x.id===p.id);
+        p.id = payload.productCode || p.id;
+        p.productCode = p.id;
+        p.updatedAt = new Date().toISOString(); p.updatedBy = state.adminAuthUser?.username || p.updatedBy;
+        if(isNew){ p.createdAt = p.updatedAt; p.createdBy = p.updatedBy; p.isActive = true; }
         if(idx >= 0) bank.products[idx] = p; else bank.products.push(p);
         const fixedCount = p.interestRateTiers.filter(t=>t.rateTypeCode==='fixed').length;
         const variableCount = p.interestRateTiers.filter(t=>t.rateTypeCode==='variable').length;

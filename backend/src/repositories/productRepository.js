@@ -36,6 +36,8 @@ const PRODUCT_SELECT = `
     p."GracePeriodDays", p."ProcessingDays", p."CribCheckRequired", p."SalaryCreditRequired",
     p."CoApplicantAllowed", p."TopUpAfterMonths",
     cur."Code" AS "Currency", p."CommonLoan", gen."Code" AS "TargetGender", p."RatesEffectiveDate",
+    -- Record details for the admin console (staff-only: publicProjection.js never passes these to applicants).
+    p."IsActive", p."CreatedAt", p."CreatedBy", p."UpdatedAt", p."UpdatedBy",
     -- The benchmark this product's variable (margin) tiers float on. BenchmarkRateId is NULL when the admin has not
     -- chosen one; the engine then falls back to the default benchmark. The joined value/date ride along so the engine
     -- never needs a second query per product.
@@ -483,11 +485,14 @@ async function updateProduct(productId, data, updatedBy) {
       ratesDateProvided: ratesDate.provided,
       ratesEffectiveDate: ratesDate.value,
       productId,
+      productCode: data.productCode == null ? null : String(data.productCode),
       updatedBy,
     };
 
     await transaction.query(...named(`
       UPDATE "LoanProducts" SET
+        -- A blank / missing code keeps the stored one (codes are unique per bank: a clash is a 409 in the controller).
+        "ProductCode" = COALESCE(NULLIF(TRIM(@productCode::text), ''), "ProductCode"),
         "Name" = @name,
         "LoanCategoryId" = (SELECT "LoanCategoryId" FROM "MasterLoanCategories" WHERE "Code" = @categoryCode),
         "ProductStatusId" = (SELECT "ProductStatusId" FROM "MasterProductStatuses" WHERE "Code" = @statusCode),
