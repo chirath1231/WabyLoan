@@ -15,6 +15,12 @@ const BAD_LOGIN = 'Invalid username or password';
 
 async function login(req, res, next) {
   try {
+    // The admin console no longer has a username/password sign-in: access comes from the "AdminEmails" allow-list
+    // through a Google sign-in on the website (POST /api/customers/admin-session). ADMIN_PASSWORD_LOGIN=true turns
+    // this old route back on, e.g. as a break-glass way in if Google sign-in is unavailable.
+    if (String(process.env.ADMIN_PASSWORD_LOGIN || '').toLowerCase() !== 'true') {
+      throw new ApiError(410, 'Admin username/password sign-in is turned off. Sign in on the website with Google, then open /admin/.');
+    }
     const username = (req.body.username || '').trim();
     const password = req.body.password || '';
     const ip = req.ip;

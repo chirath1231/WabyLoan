@@ -82,8 +82,31 @@ async function updateUser(userId, changes, updatedBy) {
   );
 }
 
+/**
+ * The "Users" row an AdminEmails address signs in as: found by email (case-insensitive), or created on first use.
+ * Always left active, not deleted, and with the admin role -- the AdminEmails list is what grants access now.
+ * passwordHash is only used when the row is created (an unusable random hash: nobody signs in with a password).
+ */
+async function ensureAdminForEmail(email, passwordHash) {
+  const found = await query(
+    `SELECT "UserId" FROM "Users" WHERE lower("Email"::text) = lower($1) ORDER BY "IsDeleted", "UserId" LIMIT 1`,
+    [email]
+  );
+  if (found.rows.length) {
+    await query(
+      `UPDATE "Users" SET "IsActive" = TRUE, "IsDeleted" = FALSE,
+              "RoleId" = (SELECT "RoleId" FROM "MasterRoles" WHERE "Code" = 'admin'),
+              "UpdatedAt" = ${NOW}, "UpdatedBy" = 'admin_email'
+       WHERE "UserId" = $1`,
+      [found.rows[0].UserId]
+    );
+    return found.rows[0].UserId;
+  }
+  return createUser({ username: email, email, passwordHash, roleCode: 'admin', createdBy: 'admin_email' });
+}
+
 async function updateLastLogin(userId) {
   await query(`UPDATE "Users" SET "LastLoginAt" = ${NOW} WHERE "UserId" = $1`, [userId]);
 }
 
-module.exports = { findByUsername, listUsers, findById, countActiveAdmins, createUser, updateUser, updateLastLogin };
+module.exports = { findByUsername, listUsers, findById, countActiveAdmins, createUser, updateUser, updateLastLogin, ensureAdminForEmail };

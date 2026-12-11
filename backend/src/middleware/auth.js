@@ -14,6 +14,7 @@
 const jwt = require('jsonwebtoken');
 const { ApiError } = require('./errorHandler');
 const userRepository = require('../repositories/userRepository');
+const adminEmailRepository = require('../repositories/adminEmailRepository');
 
 const STAFF_ROLES = ['admin', 'editor'];
 
@@ -37,6 +38,11 @@ async function authenticate(req) {
   if (!Number.isInteger(userId) || userId <= 0) throw new ApiError(401, 'Invalid or expired token');
   const row = await userRepository.findById(userId);   // a database error propagates -> 500, never a silent pass
   if (!row || !row.IsActive) throw new ApiError(401, 'This account is no longer active. Please sign in again.');
+  // Sessions opened through the AdminEmails allow-list (POST /api/customers/admin-session) last only while the email
+  // is still listed: removing it from "AdminEmails" ends access on the next request, not when the token expires.
+  if (payload.via === 'admin-email' && !(await adminEmailRepository.isAdminEmail(row.Email))) {
+    throw new ApiError(401, 'This account no longer has access to the admin console.');
+  }
   return { userId: row.UserId, username: row.Username, role: row.Role };
 }
 

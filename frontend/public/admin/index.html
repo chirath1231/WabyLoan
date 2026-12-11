@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- API location for testers: leave empty to auto-detect (same host, port 4000), or set e.g. "/api" behind a reverse proxy. -->
 <meta name="waby-api-base" content="">
-<!-- Admin gate: the console is hidden until the API confirms that the signed-in website account's email is in
-     "AdminEmails". Not signed in -> /signin (and back here afterwards); signed in but not listed -> home page.
-     The console's own data still needs a staff login on top of this. -->
+<!-- Admin gate: the only way into the console (there is no admin username/password). The page stays hidden until
+     POST /api/customers/admin-session confirms that the website account -- signed in with Google -- has its email in
+     "AdminEmails"; that call also returns the admin session token the console uses (picked up in bootstrapApp()).
+     Not signed in -> /signin (and back here afterwards); signed in but not listed -> home page. -->
 <style id="waby-admin-gate">html{visibility:hidden}</style>
 <script>
-(function(){
+window.__wabyAdminSessionReady = new Promise(function(resolve){
   var meta = (document.querySelector('meta[name="waby-api-base"]') || {}).content || '';
   var base = (window.WABY_API_BASE || meta || '').trim().replace(/\/+$/, '');
   if (!base) {
@@ -18,19 +19,28 @@
     else if (location.port === '4000' || !location.port) base = '/api';
     else base = location.protocol + '//' + location.hostname + ':4000/api';
   }
+  var signInUrl = '/signin?next=' + encodeURIComponent('/admin/');
+  var dropWebsiteSession = function(){ try { localStorage.removeItem('waby.customer'); } catch (e) {} };
+  var leave = function(url){ resolve(null); location.replace(url); };
   var token = null;
   try { token = (JSON.parse(localStorage.getItem('waby.customer')) || {}).token || null; } catch (e) {}
-  var toSignIn = function(){ location.replace('/signin?next=' + encodeURIComponent('/admin/')); };
-  var toHome = function(){ location.replace('/'); };
-  if (!token) return toSignIn();
-  fetch(base + '/customers/admin-access', { headers: { Authorization: 'Bearer ' + token } })
+  if (!token) return leave(signInUrl);
+  fetch(base + '/customers/admin-session', { method: 'POST', headers: { Authorization: 'Bearer ' + token } })
     .then(function(r){
-      if (r.ok) { var s = document.getElementById('waby-admin-gate'); if (s) s.remove(); return; }
-      if (r.status === 401) { try { localStorage.removeItem('waby.customer'); } catch (e) {} return toSignIn(); }
-      toHome();
+      return r.json().catch(function(){ return null; }).then(function(body){
+        if (r.ok && body && body.token) {
+          var gate = document.getElementById('waby-admin-gate'); if (gate) gate.remove();
+          return resolve(body);
+        }
+        if (r.status === 401) { dropWebsiteSession(); return leave(signInUrl); }
+        // Listed admins who signed in with a password must sign in again with Google. Their website session is dropped
+        // first, or the sign-in page would bounce them straight back here.
+        if (r.status === 403 && body && /google/i.test(body.error || '')) { dropWebsiteSession(); return leave(signInUrl); }
+        leave('/');
+      });
     })
-    .catch(toHome);
-})();
+    .catch(function(){ leave('/'); });
+});
 </script>
 <title>Waby Loan | WABYBIX AI — Loan &amp; Financial Eligibility Platform</title>
 <script src="https://cdn.tailwindcss.com"></script>
@@ -1249,10 +1259,10 @@ function endAdminSession(message){
   state.adminAuthUser = null;
   state.adminUsers = { loading:false, error:null, data:[], fetched:false };
   state.adminTranslations = emptyTranslationsState();
-  state.view = 'user';
+  // There is no sign-in form on this page any more (access comes from the AdminEmails gate in <head>), so a finished
+  // session leaves the console for the website.
   if(message) showToast(message, 'error');
-  render();
-  refreshReferenceData();
+  setTimeout(()=>{ location.replace('/'); }, message ? 1500 : 0);
 }
 
 async function apiRequest(path, options = {}){
@@ -1855,6 +1865,15 @@ function applyReferenceData(masterData, settings, banksWithLists, employerNames)
  */
 async function bootstrapApp(){
   try{
+    // The admin session from the gate in <head> (null when this visitor is being redirected away). Taken before the
+    // first fetch, so the console loads the full staff data rather than the public version.
+    const adminSession = await (window.__wabyAdminSessionReady || Promise.resolve(null));
+    if(!adminSession) return;   // leaving the page; render nothing
+    if(!state.adminAuthToken){
+      state.adminAuthToken = adminSession.token;
+      state.adminAuthUser = adminSession.user;
+      state.view = 'admin';
+    }
     const [masterData, settings, bankSummaries, employerNames] = await Promise.all([
       (async ()=>{
         await Promise.all([loadLocale('en'), loadLocale(state.lang)]);
@@ -2031,11 +2050,8 @@ const state = {
   systemSettings: {},        // { retirementAge, unapprovedEmployerSalaryOverrideThreshold }
   masterData: {},            // { sectors, loanCategories, interestRateTypes, ... }
   employerNamesCache: [],    // flat list for the Step 2 autocomplete
-  adminAuthToken: null,      // set once the admin signs in for real via /api/auth/login
+  adminAuthToken: null,      // the admin session from the AdminEmails gate (POST /api/customers/admin-session)
   adminAuthUser: null,       // { userId, username, role }
-  adminLoginPanelOpen: false,
-  adminLoginError: null,
-  adminLoginLoading: false,
   // apiEligibility, like every other applicant-owned field above, lives in freshApplicantState().
   // Applicant unlock (phone OTP or Google). The token is a signed credential issued by
   // the server; it is NOT what hides offers (the server withholds them) -- it's what
@@ -2305,7 +2321,7 @@ async function checkThenConfirmDelete(baseUrl, itemLabel){
   }
 }
 /* Gates actual Admin Console access — checks the REAL JWT obtained from
-   POST /api/auth/login (see renderAdminLoginPanel()). (There used to be a
+   POST /api/customers/admin-session (the AdminEmails gate in <head>). (There used to be a
    separate cosmetic applicant "sign in" demo alongside this; it has been
    removed. Applicants now verify through the unlock flow instead --
    state.leadUnlock -- which is not an account and grants no admin access.) */
@@ -2988,73 +3004,6 @@ function runEligibilityEngine(){
    ========================================================================= */
 const root = document.getElementById('app');
 
-/* Real admin authentication — separate from the cosmetic user-facing "sign in"
-   demo panel elsewhere in this file. Calls POST /api/auth/login for real; every
-   admin write action (Banks/Products/CompanyLists/Leads CRUD) requires the JWT
-   this returns, since the backend rejects unauthenticated writes with 401. */
-function renderAdminLoginPanel(){
-  const backdrop = el(`<div class="fixed inset-0 z-50 drawer-backdrop flex items-center justify-center p-4"></div>`);
-  const panel = el(`
-    <div class="card p-6 w-full max-w-sm">
-      <p class="font-display font-bold text-lg" style="color:var(--teal-900)">Admin sign in</p>
-      <p class="text-[12.5px] mt-1" style="color:var(--text-600)">Required for the Admin Console — checked against the real backend, not the demo user sign-in.</p>
-      <div class="mt-4">
-        <label class="field-label">Username</label>
-        <input type="text" id="adminLoginUsername" autocomplete="username">
-      </div>
-      <div class="mt-3">
-        <label class="field-label">Password</label>
-        <input type="password" id="adminLoginPassword" autocomplete="current-password">
-      </div>
-      ${state.adminLoginError ? `<p class="hint mt-2" style="color:var(--danger)">${state.adminLoginError}</p>` : ''}
-      <div class="flex gap-2 mt-4">
-        <button id="adminLoginSubmit" class="btn-primary px-4 py-2 rounded-xl text-[13px]" ${state.adminLoginLoading?'disabled':''}>${state.adminLoginLoading?'Signing in…':'Sign in'}</button>
-        <button id="adminLoginCancel" class="btn-ghost px-4 py-2 rounded-xl text-[13px]">Cancel</button>
-      </div>
-    </div>
-  `);
-  backdrop.appendChild(panel);
-  backdrop.addEventListener('click', (e)=>{ if(e.target===backdrop){ state.adminLoginPanelOpen=false; render(); } });
-
-  async function submit(){
-    const username = panel.querySelector('#adminLoginUsername').value.trim();
-    const password = panel.querySelector('#adminLoginPassword').value;
-    if(!username || !password){
-      state.adminLoginError = 'Enter both a username and password.';
-      render();
-      return;
-    }
-    state.adminLoginLoading = true;
-    state.adminLoginError = null;
-    render();
-    try{
-      const result = await apiRequest('/auth/login', { method:'POST', body: JSON.stringify({ username, password }) });
-      state.adminAuthToken = result.token;
-      state.adminAuthUser = result.user;
-      state.adminUsers = { loading:false, error:null, data:[], fetched:false };
-      state.adminTranslations = emptyTranslationsState();
-      // The data the page loaded at start-up was the PUBLIC version (no underwriting fields, no inactive banks, no company
-      // lists). The console edits whole records, so it must never open on that: reload with the token first, and if that fails
-      // sign straight back out rather than let an admin save a trimmed record over a full one.
-      if(!(await refreshReferenceData())){
-        state.adminAuthToken = null; state.adminAuthUser = null;
-        throw new Error('Signed in, but the admin data could not be loaded. Please try again.');
-      }
-      state.adminLoginPanelOpen = false;
-      state.view = 'admin';
-    }catch(err){
-      state.adminLoginError = err.message;
-    }finally{
-      state.adminLoginLoading = false;
-      render();
-    }
-  }
-  panel.querySelector('#adminLoginSubmit').addEventListener('click', submit);
-  panel.querySelector('#adminLoginPassword').addEventListener('keydown', e=>{ if(e.key==='Enter') submit(); });
-  panel.querySelector('#adminLoginCancel').addEventListener('click', ()=>{ state.adminLoginPanelOpen=false; render(); });
-  return backdrop;
-}
-
 /* Shown in place of the whole app while the initial API fetch is in flight, or if
    it failed outright — the app has nothing meaningful to render (no banks, no
    occupations, no settings) until this resolves, so there's no partial/degraded
@@ -3125,9 +3074,6 @@ function render(){
 
   root.innerHTML = '';
   root.appendChild(renderHeader());
-  if(state.adminLoginPanelOpen){
-    root.appendChild(renderAdminLoginPanel());
-  }
   if(state.view === 'user' && ((state.step > 1 && state.loanCategory) || state.leadUnlock.unlocked)){
     root.appendChild(renderContextChip());
   }
@@ -9960,7 +9906,8 @@ function attachGlobalListeners(){
   const adminConsoleToggleBtn = document.getElementById('adminConsoleToggleBtn');
   if(adminConsoleToggleBtn) adminConsoleToggleBtn.addEventListener('click', ()=>{
     if(state.view === 'user' && !isAdminUser()){
-      state.adminLoginPanelOpen = true;
+      location.replace('/signin?next=' + encodeURIComponent('/admin/'));
+      return;
     } else {
       state.view = state.view === 'user' ? 'admin' : 'user';
     }

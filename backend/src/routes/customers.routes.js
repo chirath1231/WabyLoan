@@ -26,5 +26,6 @@ router.post('/google', ipLimiter, validateBody({
 
 router.get('/me', requireCustomer, controller.me);
 router.get('/admin-access', requireCustomer, controller.adminAccess);
+router.post('/admin-session', ipLimiter, requireCustomer, controller.adminSession);
 
 module.exports = router;

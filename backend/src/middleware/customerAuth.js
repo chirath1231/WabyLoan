@@ -10,9 +10,11 @@ const customerRepository = require('../repositories/customerRepository');
 
 const AUDIENCE = 'customer';
 
-function signCustomerToken(customer) {
+/** method: 'google' when Google verified the email for this sign-in, otherwise 'password'. Only a Google sign-in proves
+ * the person owns the email (password registration never verifies it), so the admin console requires method 'google'. */
+function signCustomerToken(customer, method = 'password') {
   return jwt.sign(
-    { customerId: customer.CustomerId, typ: 'customer' },
+    { customerId: customer.CustomerId, typ: 'customer', m: method === 'google' ? 'google' : 'password' },
     process.env.JWT_SECRET,
     { audience: AUDIENCE, expiresIn: process.env.CUSTOMER_JWT_EXPIRES_IN || '7d' }
   );
@@ -32,6 +34,7 @@ function requireCustomer(req, res, next) {
   customerRepository.findById(id).then((row) => {
     if (!row || !row.IsActive) return next(new ApiError(401, 'This account is no longer active.'));
     req.customer = row;
+    req.customerAuthMethod = payload.m === 'google' ? 'google' : 'password';
     next();
   }, next);
 }

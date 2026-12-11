@@ -3,8 +3,11 @@
  * Staff sign-in for the admin console is authController.js and is unrelated.
  */
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const customerRepository = require('../repositories/customerRepository');
 const adminEmailRepository = require('../repositories/adminEmailRepository');
+const userRepository = require('../repositories/userRepository');
 const unlockService = require('../services/unlockService');
 const { isUniqueViolation } = require('../config/db');
 const { ApiError } = require('../middleware/errorHandler');
@@ -21,7 +24,7 @@ const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12);
 const guardKey = (email) => `customer:${email}`;
 
 const shape = (c) => ({ customerId: c.CustomerId, fullName: c.FullName, email: c.Email });
-const session = (c) => ({ token: signCustomerToken(c), customer: shape(c) });
+const session = (c, method) => ({ token: signCustomerToken(c, method), customer: shape(c) });
 const normEmail = (v) => String(v || '').trim().toLowerCase();
 
 async function register(req, res, next) {
@@ -90,7 +93,7 @@ async function google(req, res, next) {
         customer = await customerRepository.findByEmail(email);   // created by a parallel request
       }
     }
-    res.json(session(customer));
+    res.json(session(customer, 'google'));
   } catch (err) { next(err); }
 }
 
@@ -101,10 +104,41 @@ async function me(req, res) {
 /** 200 when the signed-in customer's email is on the admin allow-list ("AdminEmails"), 403 otherwise. */
 async function adminAccess(req, res, next) {
   try {
-    if (!(await adminEmailRepository.isAdminEmail(req.customer.Email))) {
+    if (req.customerAuthMethod !== 'google' || !(await adminEmailRepository.isAdminEmail(req.customer.Email))) {
       throw new ApiError(403, 'This account does not have access to the admin console.');
     }
     res.json({ allowed: true });
+  } catch (err) { next(err); }
+}
+
+/**
+ * POST /api/customers/admin-session -- the admin console's only way in (there is no admin username/password).
+ * The signed-in website account's email must be in "AdminEmails". It is then linked to (or creates) an admin row in
+ * "Users", so every existing role check and audit-log entry keeps working, and a staff token is issued for it.
+ * The token is marked via:'admin-email', and middleware/auth.js re-checks AdminEmails on every admin request, so
+ * deleting an email from the table ends that person's access at once.
+ */
+async function adminSession(req, res, next) {
+  try {
+    // Password registration never verifies the email, so only a Google sign-in (Google verified the address) counts.
+    if (req.customerAuthMethod !== 'google') {
+      throw new ApiError(403, 'Sign in with Google to open the admin console.');
+    }
+    const email = normEmail(req.customer.Email);
+    if (!(await adminEmailRepository.isAdminEmail(email))) {
+      throw new ApiError(403, 'This account does not have access to the admin console.');
+    }
+    const unusableHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12);
+    const userId = await userRepository.ensureAdminForEmail(email, unusableHash);
+    const user = await userRepository.findById(userId);
+    if (!user) throw new Error(`Admin user row ${userId} could not be read back.`);
+    const token = jwt.sign(
+      { userId: user.UserId, username: user.Username, role: user.Role, via: 'admin-email' },
+      process.env.JWT_SECRET,
+      { expiresIn: process.env.JWT_EXPIRES_IN || '8h' }
+    );
+    await userRepository.updateLastLogin(user.UserId);
+    res.json({ token, user: { userId: user.UserId, username: user.Username, role: user.Role } });
   } catch (err) { next(err); }
 }
 
@@ -113,4 +147,4 @@ function config(req, res) {
   res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || null });
 }
 
-module.exports = { register, login, google, me, adminAccess, config };
+module.exports = { register, login, google, me, adminAccess, adminSession, config };
