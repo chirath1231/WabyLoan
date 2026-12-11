@@ -104,7 +104,7 @@ async function me(req, res) {
 /** 200 when the signed-in customer's email is on the admin allow-list ("AdminEmails"), 403 otherwise. */
 async function adminAccess(req, res, next) {
   try {
-    if (req.customerAuthMethod !== 'google' || !(await adminEmailRepository.isAdminEmail(req.customer.Email))) {
+    if (!(await adminEmailRepository.isAdminEmail(req.customer.Email))) {
       throw new ApiError(403, 'This account does not have access to the admin console.');
     }
     res.json({ allowed: true });
@@ -113,17 +113,15 @@ async function adminAccess(req, res, next) {
 
 /**
  * POST /api/customers/admin-session -- the admin console's only way in (there is no admin username/password).
- * The signed-in website account's email must be in "AdminEmails". It is then linked to (or creates) an admin row in
+ * The signed-in website account's email (any sign-in method) must be in "AdminEmails". It is then linked to (or creates) an admin row in
  * "Users", so every existing role check and audit-log entry keeps working, and a staff token is issued for it.
  * The token is marked via:'admin-email', and middleware/auth.js re-checks AdminEmails on every admin request, so
  * deleting an email from the table ends that person's access at once.
  */
 async function adminSession(req, res, next) {
   try {
-    // Password registration never verifies the email, so only a Google sign-in (Google verified the address) counts.
-    if (req.customerAuthMethod !== 'google') {
-      throw new ApiError(403, 'Sign in with Google to open the admin console.');
-    }
+    // Any sign-in method counts (email + password or Google). Note: password registration does not verify the email,
+    // so register each admin's website account yourself as soon as their email is added to "AdminEmails".
     const email = normEmail(req.customer.Email);
     if (!(await adminEmailRepository.isAdminEmail(email))) {
       throw new ApiError(403, 'This account does not have access to the admin console.');

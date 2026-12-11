@@ -6,7 +6,7 @@
 <!-- API location for testers: leave empty to auto-detect (same host, port 4000), or set e.g. "/api" behind a reverse proxy. -->
 <meta name="waby-api-base" content="">
 <!-- Admin gate: the only way into the console (there is no admin username/password). The page stays hidden until
-     POST /api/customers/admin-session confirms that the website account -- signed in with Google -- has its email in
+     POST /api/customers/admin-session confirms that the signed-in website account has its email in
      "AdminEmails"; that call also returns the admin session token the console uses (picked up in bootstrapApp()).
      Not signed in -> /signin (and back here afterwards); signed in but not listed -> home page. -->
 <style id="waby-admin-gate">html{visibility:hidden}</style>
@@ -33,9 +33,6 @@ window.__wabyAdminSessionReady = new Promise(function(resolve){
           return resolve(body);
         }
         if (r.status === 401) { dropWebsiteSession(); return leave(signInUrl); }
-        // Listed admins who signed in with a password must sign in again with Google. Their website session is dropped
-        // first, or the sign-in page would bounce them straight back here.
-        if (r.status === 403 && body && /google/i.test(body.error || '')) { dropWebsiteSession(); return leave(signInUrl); }
         leave('/');
       });
     })
