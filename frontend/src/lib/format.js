@@ -34,3 +34,14 @@ export function initials(name) {
     .map((w) => w[0].toUpperCase())
     .join('') || '?';
 }
+
+/** "2026-09-24" -> "24 Sep 2026"; anything unparseable is returned as-is (empty string for null). */
+export function formatDate(d) {
+  if (!d) return '';
+  const t = new Date(d);
+  if (Number.isNaN(t.getTime())) return String(d);
+  return t.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+/** Offer's rate type as a badge label: 'FIXED' | 'VARIABLE' | 'FLAT' | ''. */
+export const rateTypeLabel = (t) => (t === 'fixed' ? 'FIXED' : t === 'variable' ? 'VARIABLE' : t === 'flat' ? 'FLAT' : '');

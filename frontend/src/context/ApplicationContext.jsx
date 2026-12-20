@@ -5,6 +5,7 @@ import { defaultApplication } from '../lib/loan';
 const ApplicationContext = createContext(null);
 const STORAGE_KEY = 'wabyloan.application.v1';
 const TOKEN_KEY = 'wabyloan.unlock.v1';
+const AMOUNT_FIELDS = ['loanCategory', 'loanAmount', 'propertyValue', 'housingDownPaymentPct', 'vehicleValuation', 'vehicleDownPaymentPct'];
 
 function readSession(key) {
   try {
@@ -39,7 +40,12 @@ export function ApplicationProvider({ children }) {
     return () => { alive = false; };
   }, []);
 
-  const update = useCallback((patch) => setApp((a) => ({ ...a, ...(typeof patch === 'function' ? patch(a) : patch) })), []);
+  const update = useCallback((patch) => setApp((a) => {
+    const p = typeof patch === 'function' ? patch(a) : patch;
+    // A new amount on the loan-details step replaces whatever the results page's Target Loan Amount slider was set to.
+    const resetsTarget = AMOUNT_FIELDS.some((k) => k in p && p[k] !== a[k]);
+    return { ...a, ...p, ...(resetsTarget && !('targetAmount' in p) ? { targetAmount: null } : {}) };
+  }), []);
   const setUnlock = useCallback((u) => { setUnlockState(u); writeSession(TOKEN_KEY, u); }, []);
   const reset = useCallback(() => setApp(defaultApplication()), []);
 

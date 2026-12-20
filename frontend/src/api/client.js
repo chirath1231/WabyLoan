@@ -42,6 +42,7 @@ export const api = {
   sendOtp: (phone) => request('/leads/unlock/otp/send', { method: 'POST', body: { phone } }),
   verifyOtp: (payload) => request('/leads/unlock/otp/verify', { method: 'POST', body: payload }),
   saveOffer: (payload, token) => request('/leads/me/offer', { method: 'POST', body: payload, token }),
+  reportDownload: (payload, token) => request('/leads/me/report-download', { method: 'POST', body: payload, token }),
   requestConsultant: (payload, token) => request('/leads/me/consultant-request', { method: 'POST', body: payload, token }),
 
   // Customer (website) accounts
